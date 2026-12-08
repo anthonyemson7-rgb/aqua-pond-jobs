@@ -1,0 +1,28 @@
+databases:
+  - name: aqua-pond-jobs-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    databaseName: aqua_pond_jobs_db
+    user: aqua_pond_jobs_db_user
+    ipAllowList: []
+
+services:
+  - type: web
+    name: aqua-pond-jobs
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aqua-pond-jobs-db
+          property: connectionString
