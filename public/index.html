@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Aqua Pond Jobs</title>
-<meta name="theme-color" content="#0f4c5c">
+<meta name="theme-color" content="#10271d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,20 +13,20 @@
 <link rel="icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a working tradesman's tool, calm and quick, no decoration that slows a thumb.
    IDEA: the van's day-book: today's visits written large down the page, ponds as pages.
    PICTURE: the agenda itself, hanging times in big type, a koi-orange rule for today.
-   COLOUR and TYPE: deep pond blue fields, reed-paper panels, koi orange accent; Archivo + Figtree.
+   COLOUR and TYPE: matches aquapond.co.uk: deep pond green header, lily-pad green actions, ochre accent; Inter.
    LAYOUT: sticky title and tabs, one column under 760px, list + sheet on wide screens. */
-:root{color-scheme:light dark;--bg:light-dark(#eef3f2,#0b1c22);--panel:light-dark(#ffffff,#12282f);--ink:light-dark(#0d2229,#e5eff0);--mute:light-dark(#5a6f74,#8fa7ab);--line:light-dark(#d5e0df,#22414a);--deep:light-dark(#0f4c5c,#0f3a46);--koi:#ee6a2c;--ok:light-dark(#1f7a52,#5ccf98);--bad:light-dark(#b3261e,#ff8a80)}
+:root{color-scheme:light dark;--bg:light-dark(#f1f6f3,#0b1912);--panel:light-dark(#ffffff,#12261c);--ink:light-dark(#233a2f,#e4efe8);--mute:light-dark(#5b6e64,#93a89c);--line:light-dark(#dce5df,#24402f);--deep:light-dark(#10271d,#0e2219);--koi:#2e7d57;--koi-text:light-dark(#236445,#6fd3a0);--gold:#c7922c;--mint:#6fd3a0;--ok:light-dark(#1f7a52,#5ccf98);--bad:light-dark(#b3261e,#ff8a80)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
-h1,h2,h3{font-family:Archivo,system-ui,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h1,h2,h3{font-family:Inter,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0;text-wrap:balance}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
-button{cursor:pointer}:focus-visible{outline:3px solid var(--koi);outline-offset:2px}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .muted{color:var(--mute)}.nowrap{white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -35,11 +35,11 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--koi);outline-offset
 <style>
 header{position:sticky;top:0;z-index:5;background:var(--deep);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) max(4vw,16px) 0}
 .top{display:flex;align-items:center;gap:12px;max-width:1240px;margin:auto}
-.top h1{font-size:22px;font-weight:800;flex:1}.top h1 span{color:var(--koi)}
-.add{background:var(--koi);color:#fff;border:0;border-radius:22px;padding:0 18px;height:44px;font-weight:600}
+.top h1{font-size:21px;font-weight:800;flex:1;display:flex;align-items:center;gap:10px;letter-spacing:-.03em}.top h1 span{color:var(--gold)}.top h1 svg{width:38px;height:38px;flex:none;color:var(--mint)}
+.add{background:var(--gold);color:#10271d;font-weight:700!important;border:0;border-radius:22px;padding:0 18px;height:44px;font-weight:600}
 nav{display:flex;gap:4px;max-width:1240px;margin:8px auto 0;overflow-x:auto}
-nav a{flex:none;color:#cfe3e6;text-decoration:none;padding:10px 14px 12px;font-weight:600;border-bottom:3px solid transparent}
-nav a[aria-current]{color:#fff;border-color:var(--koi)}
+nav a{flex:none;color:#b9ccc1;text-decoration:none;padding:10px 14px 12px;font-weight:600;border-bottom:3px solid transparent}
+nav a[aria-current]{color:#fff;border-color:var(--gold)}
 main{max-width:1240px;margin:auto;padding:18px max(4vw,16px) 60px}
 .status{padding:10px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);margin-bottom:14px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
@@ -47,14 +47,14 @@ main{max-width:1240px;margin:auto;padding:18px max(4vw,16px) 60px}
 .chip{height:40px;border-radius:20px;border:1px solid var(--line);background:var(--panel);padding:0 14px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sum{display:flex;gap:28px;flex-wrap:wrap;margin:4px 0 22px}
-.sum b{display:block;font:800 clamp(30px,6vw,44px)/1 Archivo,sans-serif}.sum b.hot{color:var(--koi)}
+.sum b{display:block;font:800 clamp(30px,6vw,44px)/1 Inter,sans-serif}.sum b.hot{color:var(--bad)}
 .day{margin:22px 0 6px;font-size:15px;font-weight:700;color:var(--mute);display:flex;gap:8px;align-items:baseline}
-.day.today{color:var(--koi)}.day.over{color:var(--bad)}
+.day.today{color:var(--koi-text)}.day.over{color:var(--bad)}
 .row{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:4px 14px;align-items:start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0;width:100%;text-align:left}
 .row:hover{border-color:var(--deep)}
-.t{font:800 26px/1 Archivo,sans-serif;white-space:nowrap}.t small{display:block;font:500 13px Figtree,sans-serif;color:var(--mute);margin-top:4px}
+.t{font:800 26px/1 Inter,sans-serif;white-space:nowrap}.t small{display:block;font:500 13px Inter,sans-serif;color:var(--mute);margin-top:4px}
 .who{font-weight:600}.addr{color:var(--mute);font-size:15px}
-.tag{font-size:13px;padding:3px 9px;border-radius:10px;background:light-dark(#e3eef0,#1c3a43);white-space:nowrap;align-self:start}
+.tag{font-size:13px;padding:3px 9px;border-radius:10px;background:light-dark(#e6efe9,#1b3526);white-space:nowrap;align-self:start}
 .tag.done{background:light-dark(#dff2e8,#16372a);color:var(--ok)}.tag.cancelled{color:var(--bad)}.tag.due{background:var(--koi);color:#fff}
 .row.plain{grid-template-columns:minmax(0,1fr) auto}
 .empty{padding:28px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:12px}
@@ -62,7 +62,7 @@ main{max-width:1240px;margin:auto;padding:18px max(4vw,16px) 60px}
 @media(max-width:600px){.row{grid-template-columns:70px minmax(0,1fr)}.row .tag{grid-column:2;justify-self:start}.t{font-size:22px}.add{padding:0 14px}}
 </style>
 <header>
-  <div class="top"><h1>Aqua Pond <span>Jobs</span></h1><button class="add" id="newBtn">+ New job</button></div>
+  <div class="top"><h1><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".35"/><circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".6"/><path d="M30 34 37.04 20.76A15 15 0 1 1 33.63 19.45Z" fill="currentColor"/><g fill="#C7922C"><path d="M45 18c-1.6-3.4-.6-6.5 2-8.5 2.6 2 3.6 5.1 2 8.5Z"/><path d="M45.6 18.6c-3.6.4-6.1-1.4-7-4.6 3.2-1 6.2.2 7.6 3.4Z"/><path d="M48.4 18.6c3.6.4 6.1-1.4 7-4.6-3.2-1-6.2.2-7.6 3.4Z"/></g></svg><span style="color:#fff">Aqua Pond</span><span>Jobs</span></h1><button class="add" id="newBtn">+ New job</button></div>
   <nav id="tabs"><a href="#schedule">Today</a><a href="#inbox">Inbox<span id="inboxN"></span></a><a href="#week">Week</a><a href="#jobs">Jobs</a><a href="#clients">Clients</a><a href="#plans">Plans</a><a href="#team">Team</a></nav>
 </header>
 <main>
@@ -93,14 +93,14 @@ textarea.f{min-height:80px;resize:vertical}
 .wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .wd{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;min-height:120px}
 .wd.drop{outline:3px dashed var(--koi)}.wd.today{border-color:var(--koi)}
-.wd h4{margin:0 0 6px;font:700 14px Archivo,sans-serif;display:flex;justify-content:space-between;align-items:center;gap:4px}
+.wd h4{margin:0 0 6px;font:700 14px Inter,sans-serif;display:flex;justify-content:space-between;align-items:center;gap:4px}
 .wd h4 button{border:1px solid var(--line);background:var(--bg);border-radius:8px;font-size:12px;padding:4px 8px;min-height:30px}
 .chipj{display:block;width:100%;text-align:left;border:1px solid var(--line);border-left:4px solid var(--deep);background:var(--bg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:14px;cursor:grab}
-.chipj b{display:block;font-size:13px}.chipj.enq{border-left-color:var(--koi)}
+.chipj b{display:block;font-size:13px}.chipj.enq{border-left-color:var(--gold)}
 .wkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.wkbar h2{flex:1;font-size:20px}
 @media(max-width:760px){.wk{grid-template-columns:minmax(0,1fr)}.wd{min-height:0}}
 #mapbox{height:50vh;min-height:280px;border-radius:12px;overflow:hidden;border:1px solid var(--line);margin-bottom:12px}
-.pin{background:var(--koi);color:#fff;border:2px solid #fff;border-radius:50%;width:28px!important;height:28px!important;display:grid;place-items:center;font:700 13px Archivo,sans-serif;box-shadow:0 2px 6px #0006}
+.pin{background:var(--koi);color:#fff;border:2px solid #fff;border-radius:50%;width:28px!important;height:28px!important;display:grid;place-items:center;font:700 13px Inter,sans-serif;box-shadow:0 2px 6px #0006}
 .pin.home{background:var(--deep)}
 .ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:8px 0}
 .ph div{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--line)}
@@ -118,13 +118,13 @@ textarea.f{min-height:80px;resize:vertical}
 #gate{position:fixed;inset:0;z-index:30;background:var(--deep);color:#fff;display:none;align-items:center;justify-content:center;padding:24px}
 #gate.on{display:flex}
 #gate form{width:min(380px,100%);background:var(--panel);color:var(--ink);border-radius:16px;padding:24px;box-shadow:0 20px 60px #0006}
-#gate h2{font-size:26px;margin-bottom:4px}#gate h2 span{color:var(--koi)}
+#gate h2{font-size:26px;margin-bottom:4px;display:flex;align-items:center;gap:10px}#gate h2 span{color:#a97a20}#gate h2 svg{width:44px;height:44px;color:var(--koi)}
 #gate .err{color:var(--bad);min-height:1.4em;margin:8px 0 0}
 .team td,.team th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
 .team{width:100%;border-collapse:collapse;background:var(--panel);border-radius:12px;overflow:hidden}
 </style>
 <div id="gate"><form id="gateForm" autocomplete="on">
-  <h2>Aqua Pond <span>Jobs</span></h2>
+  <h2><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".35"/><circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".6"/><path d="M30 34 37.04 20.76A15 15 0 1 1 33.63 19.45Z" fill="currentColor"/><g fill="#C7922C"><path d="M45 18c-1.6-3.4-.6-6.5 2-8.5 2.6 2 3.6 5.1 2 8.5Z"/><path d="M45.6 18.6c-3.6.4-6.1-1.4-7-4.6 3.2-1 6.2.2 7.6 3.4Z"/><path d="M48.4 18.6c3.6.4 6.1-1.4 7-4.6-3.2-1-6.2.2-7.6 3.4Z"/></g></svg><span style="color:inherit">Aqua Pond</span><span>Jobs</span></h2>
   <p class="muted" id="gateMsg">Sign in to your job book.</p>
   <div id="nameRow" hidden><label for="gName">Your name</label><input class="f" id="gName" autocomplete="name"></div>
   <label for="gEmail">Email</label><input class="f" id="gEmail" type="email" autocomplete="username" required>
@@ -232,7 +232,7 @@ async function mapSheet(day){
   try{const L=await loadLeaflet();const box=$('#mapbox');if(!box)return;const m=L.map(box,{zoomControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(m);
     const pts=[[H.lat,H.lng]];L.marker([H.lat,H.lng],{icon:L.divIcon({className:'pin home',html:'⌂',iconSize:[28,28]})}).addTo(m).bindPopup('Home');
     stops.forEach((s,i)=>{if(!s.ll)return;pts.push([s.ll.lat,s.ll.lng]);L.marker([s.ll.lat,s.ll.lng],{icon:L.divIcon({className:'pin',html:String(i+1),iconSize:[28,28]})}).addTo(m).bindPopup(esc((s.j.start||'')+' '+(s.c.name||'')))});
-    if(best.length)L.polyline([[H.lat,H.lng],...best.map(s=>[s.ll.lat,s.ll.lng]),[H.lat,H.lng]],{color:'#ee6a2c',weight:3,opacity:.7,dashArray:'6 6'}).addTo(m);
+    if(best.length)L.polyline([[H.lat,H.lng],...best.map(s=>[s.ll.lat,s.ll.lng]),[H.lat,H.lng]],{color:'#c7922c',weight:3,opacity:.7,dashArray:'6 6'}).addTo(m);
     m.fitBounds(pts,{padding:[30,30],maxZoom:13});setTimeout(()=>m.invalidateSize(),250)}catch(e){const b=$('#mapbox');if(b)b.innerHTML='<p class="muted" style="padding:12px">The map could not load. The list and Google Maps link still work.</p>'}
 }
 function vJobs(){
