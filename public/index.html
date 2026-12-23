@@ -218,7 +218,7 @@ function render(){
 
 /* ---------- sheets ---------- */
 const open=h=>{$('#sheet').innerHTML=h;document.body.classList.add('open');$('#ov').classList.add('open');$('#sheet').scrollTop=0;$('#sheet').querySelector('.x')?.focus()};
-const close=()=>{$('#ov').classList.remove('open')};
+const close=()=>{$('#ov').classList.remove('open');document.body.classList.remove('open')};
 const head=t=>`<div class="sh"><h2>${esc(t)}</h2><button class="x" data-close aria-label="Close">×</button></div>`;
 const clientOpts=sel=>'<option value="">Choose a client…</option>'+Object.values(S.clients).sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const typeOpts=sel=>Object.keys(TEMPLATES).map(t=>`<option${t===sel?' selected':''}>${esc(t)}</option>`).join('');
