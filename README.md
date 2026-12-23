@@ -14,3 +14,9 @@ Node + Express + Postgres, made to run on Render.
 
 ## iPhone
 Open the site in Safari → Share → Add to Home Screen. It opens full screen with its own icon.
+
+## Cloudflare (live at https://jobs.aquapond.co.uk)
+The live app runs on Cloudflare Workers with a D1 database (`aqua-pond-jobs`).
+- `worker/src.js`: the API (same routes as `server.js`), `worker/schema.sql`: the D1 tables
+- `public/` is served as static assets; `public/_headers` sets security headers
+- Deploy: `cd worker && npx wrangler deploy` (config in `worker/wrangler.toml`)
