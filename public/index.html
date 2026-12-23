@@ -267,10 +267,24 @@ function vTeam(){
    <div class="acts"><button class="btn pri" data-act="addUser">Add to team</button></div></div>`:''}
   <div class="card"><h3 style="font-size:18px">Your password</h3><div class="g2"><div><label for="pwOld">Current</label><input class="f" id="pwOld" type="password" autocomplete="current-password"></div><div><label for="pwNew">New (8+ characters)</label><input class="f" id="pwNew" type="password" autocomplete="new-password"></div></div>
    <div class="acts"><button class="btn" data-act="changePw">Change password</button><button class="btn" data-act="logout">Sign out</button></div></div>
+  ${pushCard()}
   ${isO?remindSettings():''}
   ${isO?`<div class="card"><h3 style="font-size:18px">Backup and import</h3><p class="muted">Download a backup of every client, job and plan now and then. Import loads a backup or the ServiceM8 import file; records with the same id are replaced, nothing else is touched.</p>
    <div class="acts"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/export">Download backup</a><label class="btn" style="display:inline-flex;align-items:center;margin:0;color:inherit">Import file<input type="file" id="impFile" accept=".json,application/json" hidden></label></div></div>`:''}`;
 }
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function pushCard(){
+  const can='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+  let body;
+  if(isIOS&&!standalone)body='<p class="muted">To get notifications on this iPhone, first add the app to your Home Screen: in Safari tap Share, then Add to Home Screen. Then open it from the koi icon and come back here.</p>';
+  else if(!can)body='<p class="muted">This browser can\'t show notifications. On iPhone, update to the latest iOS and open the app from your Home Screen.</p>';
+  else if(Notification.permission==='denied')body='<p class="muted">Notifications are blocked for this app. Turn them on in your phone\'s Settings, under Notifications, then come back here.</p>';
+  else body=`<p class="muted" style="margin:6px 0">Get a notification on this phone when a website enquiry comes in. Each person turns it on on their own phone.</p><div class="acts" id="pushActs">${S.pushOn?'<button class="btn" data-act="pushTest">Send a test</button><button class="btn" data-act="pushOff">Turn off on this phone</button>':'<button class="btn koi" data-act="pushOn">Turn on notifications</button>'}</div>`;
+  return `<div class="card"><h3 style="font-size:18px">Notifications on this phone</h3>${body}</div>`;
+}
+const urlKey=k=>{const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-k.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function pushState(){try{if(!('serviceWorker' in navigator)||!('PushManager' in window))return;const r=await navigator.serviceWorker.ready;S.pushOn=!!(await r.pushManager.getSubscription())&&Notification.permission==='granted'}catch(e){}}
 function remindSettings(){const st=S.settings||{};
   return `<div class="card"><h3 style="font-size:18px">Booking reminders</h3>
    <p class="${st.hasBrevo?'':'muted'}" style="margin:6px 0">${st.hasBrevo?'Brevo is connected. Emails come from '+esc(st.from||'your Brevo sender')+'.':'Brevo isn\'t connected yet. Add your Brevo API key to the app in Cloudflare (Claude can talk you through it), then come back here.'}</p>
@@ -435,7 +449,7 @@ const ACT={
   async delPlan(b){if(b.dataset.sure){if(await del('plans',S.edit.doc.id)){toast('Plan deleted');close()}}else{b.dataset.sure=1;b.textContent='Tap again to delete'}},
   async addUser(){try{await api('POST','/api/users',{name:$('#nuName').value,email:$('#nuEmail').value,password:$('#nuPass').value});toast('Added to team');await loadTeam();render()}catch(e){toast(e.message)}},
   async changePw(){try{await api('POST','/api/me/password',{current:$('#pwOld').value,password:$('#pwNew').value});toast('Password changed');$('#pwOld').value=$('#pwNew').value=''}catch(e){toast(e.message)}},
-  async logout(){try{await api('POST','/api/logout')}catch(e){}location.reload()},
+  async logout(){try{await api('POST','/api/logout')}catch(e){}try{navigator.serviceWorker?.controller?.postMessage('signed-out');await caches.delete('data-v1')}catch(e){}location.reload()},
   async prevMsg(b){const id=S.edit.doc.id,kind=b.dataset.kind;
     if(S.jobs[id]&&(readJob(),true)){const j=S.edit.doc;if(!j.date)return toast('Give the job a date first');await save('jobs',id,j)}
     try{const m=await api('POST','/api/jobs/'+encodeURIComponent(id)+'/notify',{kind,preview:true});
@@ -452,6 +466,15 @@ const ACT={
   async enqDone(){if(await save('enquiries',S.edit.doc.id,{status:'done'},true)){toast('Closed');close()}},
   async enqOpen(){const q=S.edit.doc;if(await save('enquiries',q.id,{status:q.jobId?'job':q.replies?.length?'replied':'new'},true)){toast('Reopened');close()}},
   async enqDel(b){if(b.dataset.sure){if(await del('enquiries',S.edit.doc.id)){toast('Deleted');close()}}else{b.dataset.sure=1;b.textContent='Tap again to delete'}},
+  async pushOn(b){b.disabled=true;try{
+      if(await Notification.requestPermission()!=='granted'){toast('Notifications were not allowed');render();return}
+      const reg=await navigator.serviceWorker.ready,{key}=await api('GET','/api/push/key');
+      let sub=await reg.pushManager.getSubscription();
+      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlKey(key)});
+      await api('POST','/api/push/subscribe',{endpoint:sub.endpoint});S.pushOn=true;toast('Notifications on');render()}
+    catch(e){toast('Could not turn on: '+e.message);b.disabled=false}},
+  async pushOff(){try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await api('DELETE','/api/push/subscribe',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe()}S.pushOn=false;toast('Notifications off');render()}catch(e){toast(e.message)}},
+  async pushTest(){try{const r=await api('POST','/api/push/test');toast(r.sent?'Test sent. It should arrive in a few seconds.':'No phone is signed up yet. Turn notifications off and on again.')}catch(e){toast(e.message)}},
   async saveSettings(){try{await api('PUT','/api/settings',{reminders:$('#stRem').checked,sms:$('#stSms').checked,confirmOnBook:$('#stConf').checked,phone:$('#stPhone').value.trim(),home:$('#stHome').value.trim().toUpperCase()});await loadSettings();toast('Settings saved');render()}catch(e){toast(e.message)}}
 };
 
@@ -501,11 +524,11 @@ async function loadSettings(){try{S.settings=await api('GET','/api/settings')}ca
 async function loadTeam(){S.team=await api('GET','/api/users');S.people={};for(const u of S.team)S.people[u.id]=u.name}
 async function refresh(force){
   try{
-    const st=(await api('GET','/api/stamp')).stamp;
-    if(!force&&st===S.stamp&&S.loaded)return;
+    let st='';try{st=(await api('GET','/api/stamp')).stamp}catch(e){if(S.loaded)return}
+    if(!force&&st&&st===S.stamp&&S.loaded)return;
     const d=await api('GET','/api/docs');S.stamp=st;
     for(const col of ['clients','jobs','plans','enquiries','templates']){const m={};for(const[id,v]of Object.entries(d[col]||{}))m[id]={...v,id};S[col]=m}
-    if(!S.loaded){S.loaded=1;status('')}
+    if(!S.loaded){S.loaded=1;status(navigator.onLine?'':OFFLINE)}
     const n=newEnq().length;$('#inboxN').innerHTML=n?`<span class="badge">${n}</span>`:'';
     render();
   }catch(e){if(!S.loaded)status('Could not load the job book: '+e.message)}
@@ -533,6 +556,10 @@ async function start(){
   clearInterval(S.poll);S.poll=setInterval(()=>{if(!document.hidden)refresh()},15000);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.me)refresh()});
+const OFFLINE='No signal: showing jobs from your last connection. Changes won\'t save until you\'re back online.';
+addEventListener('offline',()=>{if(S.loaded)status(OFFLINE)});
+addEventListener('online',()=>{status('');if(S.me)refresh(true)});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').then(()=>pushState()).then(()=>{if(route()==='team')render()}).catch(()=>{});
 start();
 }
 </script>

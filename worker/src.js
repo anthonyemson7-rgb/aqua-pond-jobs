@@ -149,6 +149,38 @@ async function nextJobNo(env) {
   const r = await env.DB.prepare("select coalesce(max(cast(json_extract(data,'$.no') as integer)),0) n from docs where col='jobs'").first();
   return (r?.n || 0) + 1;
 }
+// ---------- phone notifications (Web Push, empty payload, VAPID signed) ----------
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function getVapid(env) {
+  const r = await env.DB.prepare("select data from docs where col='settings' and id='vapid'").first();
+  if (r) { const v = JSON.parse(r.data); return { pub: v.pub, key: await crypto.subtle.importKey('jwk', v.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }; }
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const pub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey)), jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  await env.DB.prepare("insert into docs(col,id,data,updated_at,updated_by) values('settings','vapid',?,?, 'system') on conflict(col,id) do nothing").bind(JSON.stringify({ pub, jwk }), now()).run();
+  return getVapid(env);
+}
+async function sendPush(env, onlyUser) {
+  const { results } = await env.DB.prepare("select id,data from docs where col='settings' and id like 'push:%'").all();
+  if (!results.length) return { sent: 0 };
+  const v = await getVapid(env);
+  let sent = 0;
+  for (const r of results) {
+    const sub = JSON.parse(r.data);
+    if (onlyUser && sub.user !== onlyUser) continue;
+    try {
+      const aud = new URL(sub.endpoint).origin;
+      const enc = o => b64u(new TextEncoder().encode(JSON.stringify(o)));
+      const unsigned = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://jobs.aquapond.co.uk' });
+      const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, new TextEncoder().encode(unsigned));
+      const res = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: 'vapid t=' + unsigned + '.' + b64u(sig) + ', k=' + v.pub, TTL: '86400', Urgency: 'high', 'Content-Length': '0' } });
+      if (res.status === 404 || res.status === 410) await env.DB.prepare("delete from docs where col='settings' and id=?").bind(r.id).run();
+      else if (res.ok) sent++;
+      else console.error('push', res.status, (await res.text()).slice(0, 200));
+    } catch (e) { console.error('push', e.message); }
+  }
+  return { sent };
+}
+
 // A website enquiry is kept in the Inbox (col 'enquiries'); it only becomes a client and job when someone presses "Make job".
 async function storeEnquiry(env, p) {
   const fields = Array.isArray(p?.fields) ? p.fields.filter(f => Array.isArray(f) && f.length === 2).map(([k, v]) => [String(k).slice(0, 80), String(v).slice(0, 4000)]).slice(0, 40) : [];
@@ -163,6 +195,7 @@ async function storeEnquiry(env, p) {
     fields, replies: [],
   };
   await putDoc(env, 'enquiries', crypto.randomUUID(), doc, 'website');
+  try { await sendPush(env); } catch (e) { console.error('push', e.message); }
   return { ok: true };
 }
 const DEFAULT_TEMPLATES = [
@@ -309,6 +342,17 @@ async function api(req, env, url) {
     return json({ ok: true });
   }
 
+  if (p === '/api/push/key' && m === 'GET') return json({ key: (await getVapid(env)).pub });
+  if (p === '/api/push/subscribe' && (m === 'POST' || m === 'DELETE')) {
+    const b = await body(req) || {};
+    const ep = String(b.endpoint || '');
+    if (!/^https:\/\/[^\s]{10,900}$/.test(ep)) return err(400, 'Bad subscription');
+    const id = 'push:' + hex(await crypto.subtle.digest('SHA-256', enc.encode(ep))).slice(0, 40);
+    if (m === 'DELETE') await DB.prepare("delete from docs where col='settings' and id=?").bind(id).run();
+    else await putDoc(env, 'settings', id, { endpoint: ep, user: user.id, at: new Date().toISOString() }, user.id);
+    return json({ ok: true });
+  }
+  if (p === '/api/push/test' && m === 'POST') return json(await sendPush(env, user.id));
   if (p === '/api/settings' && m === 'GET') return json({ ...(await getSettings(env)), hasBrevo: !!env.BREVO_KEY, hasPhotos: !!env.PHOTOS });
   if (p === '/api/settings' && m === 'PUT') {
     if (!isOwner) return err(403, 'Only the owner can do that');
