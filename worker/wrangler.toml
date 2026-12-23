@@ -14,4 +14,8 @@ database_name = "aqua-pond-jobs"
 database_id = "62b0cf16-3971-490c-83cb-4a2b89222302"
 
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 3 * * *", "0 17 * * *"]
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "aqua-pond-jobs-photos"

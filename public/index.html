@@ -63,7 +63,7 @@ main{max-width:1240px;margin:auto;padding:18px max(4vw,16px) 60px}
 </style>
 <header>
   <div class="top"><h1>Aqua Pond <span>Jobs</span></h1><button class="add" id="newBtn">+ New job</button></div>
-  <nav id="tabs"><a href="#schedule">Schedule</a><a href="#jobs">Jobs</a><a href="#clients">Clients</a><a href="#plans">Plans</a><a href="#team">Team</a></nav>
+  <nav id="tabs"><a href="#schedule">Today</a><a href="#week">Week</a><a href="#jobs">Jobs</a><a href="#clients">Clients</a><a href="#plans">Plans</a><a href="#team">Team</a></nav>
 </header>
 <main>
   <div class="status" id="status">Connecting to your job book…</div>
@@ -90,6 +90,23 @@ textarea.f{min-height:80px;resize:vertical}
 .contact a{color:var(--deep);font-weight:600}:root[data-theme=dark] .contact a{color:#8fd3e0}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .contact a{color:#8fd3e0}}
 .kv{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.wd{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;min-height:120px}
+.wd.drop{outline:3px dashed var(--koi)}.wd.today{border-color:var(--koi)}
+.wd h4{margin:0 0 6px;font:700 14px Archivo,sans-serif;display:flex;justify-content:space-between;align-items:center;gap:4px}
+.wd h4 button{border:1px solid var(--line);background:var(--bg);border-radius:8px;font-size:12px;padding:4px 8px;min-height:30px}
+.chipj{display:block;width:100%;text-align:left;border:1px solid var(--line);border-left:4px solid var(--deep);background:var(--bg);border-radius:8px;padding:6px 8px;margin:4px 0;font-size:14px;cursor:grab}
+.chipj b{display:block;font-size:13px}.chipj.enq{border-left-color:var(--koi)}
+.wkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.wkbar h2{flex:1;font-size:20px}
+@media(max-width:760px){.wk{grid-template-columns:minmax(0,1fr)}.wd{min-height:0}}
+#mapbox{height:50vh;min-height:280px;border-radius:12px;overflow:hidden;border:1px solid var(--line);margin-bottom:12px}
+.pin{background:var(--koi);color:#fff;border:2px solid #fff;border-radius:50%;width:28px!important;height:28px!important;display:grid;place-items:center;font:700 13px Archivo,sans-serif;box-shadow:0 2px 6px #0006}
+.pin.home{background:var(--deep)}
+.ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:8px 0}
+.ph div{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--line)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph button{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:15px;border:0;background:#000a;color:#fff;font-size:16px}
+.msg{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:22px;z-index:20;display:none}
 </style>
 <div id="ov"><div class="scrim" id="scrim"></div><aside class="sheet" id="sheet" aria-modal="true" role="dialog"></aside></div>
@@ -141,7 +158,9 @@ async function api(method,url,body){
   if(!r.ok)throw new Error(j?.error||('Error '+r.status));
   return j;
 }
+const SERVER_KEYS=['photos','sent','reminderSentFor','confirmSentFor'];
 async function save(col,id,data,merge){
+  if(col==='jobs'&&S.jobs[id]){merge=true;data={...data};for(const k of SERVER_KEYS)delete data[k];if(data.status==='open'&&!('doneAt' in data))data.doneAt=null}
   try{const d={...data};delete d.id;await api('PUT',`/api/docs/${col}/${encodeURIComponent(id)}`,{data:d,merge:!!merge});
     S[col][id]=merge?{...S[col][id],...d,id}:{...d,id};render();refresh();return true}
   catch(e){toast('Could not save: '+e.message);return false}
@@ -153,7 +172,7 @@ function jobRow(j,showDate){
   const c=S.clients[j.clientId];
   const tm=j.date?(j.start||'—'):'—';
   const sub=showDate&&j.date?nice(j.date):(j.end&&j.start?'to '+j.end:'');
-  const tag=j.status==='done'?'<span class="tag done">Done</span>':j.status==='cancelled'?'<span class="tag cancelled">Cancelled</span>':(j.assignee?'<span class="tag">'+esc(pname(j.assignee))+'</span>':'<span class="tag">#'+esc(j.no)+'</span>');
+  const tag=j.status==='done'?'<span class="tag done">Done</span>':j.status==='cancelled'?'<span class="tag cancelled">Cancelled</span>':(j.enquiry&&!j.date?'<span class="tag due">Enquiry</span>':j.assignee?'<span class="tag">'+esc(pname(j.assignee))+'</span>':'<span class="tag">#'+esc(j.no)+'</span>');
   return `<button class="row" data-job="${esc(j.id)}"><div class="t">${esc(tm)}<small>${esc(sub)}</small></div><div><div class="who">${esc(c?.name||j.clientName||'No client')}</div><div>${esc(j.type||j.desc)}</div><div class="addr">${esc(j.address||c?.address||'')}</div></div>${tag}</button>`;
 }
 function vSchedule(){
@@ -163,12 +182,56 @@ function vSchedule(){
   const wk=up.filter(j=>days(j.date)<7).length;
   const due=Object.values(S.plans).filter(p=>p.active!==false&&p.nextDue&&days(p.nextDue)<=30).length;
   let h=`<div class="sum"><div><b class="${over.length?'hot':''}">${over.length}</b><span class="muted">overdue</span></div><div><b>${wk}</b><span class="muted">visits in 7 days</span></div><div><b>${up.length}</b><span class="muted">booked ahead</span></div><div><a href="#plans" style="color:inherit;text-decoration:none"><b class="${due?'hot':''}">${due}</b><span class="muted">plans due in 30 days</span></a></div></div>`;
+  const enq=un.filter(j=>j.enquiry);
+  if(enq.length)h+=`<div class="day today">New website enquiries</div>`+enq.map(j=>jobRow(j)).join('');
   if(over.length)h+=`<div class="day over">Overdue, not marked done</div>`+over.map(j=>jobRow(j,true)).join('');
   let last='';
   for(const j of up){if(j.date!==last){last=j.date;const d=days(j.date);h+=`<div class="day ${d===0?'today':''}">${d===0?'Today':d===1?'Tomorrow':esc(nice(j.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</div>`}h+=jobRow(j)}
   if(!up.length&&!over.length)h+='<div class="empty">No visits booked. Tap “New job” to book one.</div>';
-  if(un.length)h+=`<div class="day">Not scheduled yet</div>`+un.map(j=>jobRow(j)).join('');
+  const un2=un.filter(j=>!j.enquiry);if(un2.length)h+=`<div class="day">Not scheduled yet</div>`+un2.map(j=>jobRow(j)).join('');
   return h;
+}
+const monday=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d)};
+const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+function chip(j){const c=S.clients[j.clientId];return `<button class="chipj${j.enquiry?' enq':''}" draggable="true" data-job="${esc(j.id)}"><b>${esc(j.start||'Any time')}${j.end?' – '+esc(j.end):''}</b>${esc(c?.name||j.clientName||'No client')}<br><span class="muted">${esc(j.type||'')}</span></button>`}
+function vWeek(){
+  S.wk=S.wk||monday(today());const t=today(),open=jobsOf(j=>j.status!=='cancelled');
+  let h=`<div class="wkbar"><button class="btn" data-wk="-7" aria-label="Previous week">◀</button><h2>Week of ${esc(nice(S.wk,{day:'numeric',month:'long',year:'numeric'}))}</h2><button class="btn" data-wk="0">This week</button><button class="btn" data-wk="7" aria-label="Next week">▶</button></div><p class="muted" style="margin-top:0">Drag a job to another day to move it (on a computer or iPad). On a phone, tap the job and change its date.</p><div class="wk">`;
+  for(let i=0;i<7;i++){const d=addD(S.wk,i),js=open.filter(j=>j.date===d).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
+    h+=`<div class="wd${d===t?' today':''}" data-day="${d}"><h4><span>${esc(nice(d,{weekday:'short',day:'numeric',month:'short'}))}</span>${js.filter(j=>j.status==='open').length?`<button data-map="${d}">Map</button>`:''}</h4>${js.map(chip).join('')||'<span class="muted" style="font-size:13px">Free</span>'}</div>`}
+  const un=jobsOf(j=>j.status==='open'&&!j.date);
+  h+=`</div><div class="day">Not scheduled yet (drag onto a day)</div><div class="wd" data-day="" style="min-height:60px">${un.map(chip).join('')||'<span class="muted" style="font-size:13px">Nothing waiting</span>'}</div>`;
+  return h;
+}
+let LEAF=null;
+function loadLeaflet(){if(LEAF)return LEAF;LEAF=new Promise((ok,no)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(l);const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=()=>ok(window.L);s.onerror=()=>{LEAF=null;no(new Error('Map could not load'))};document.head.appendChild(s)});return LEAF}
+const PC_RE=/\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/i;
+const postcodeOf=a=>{const m=String(a||'').match(PC_RE);return m?(m[1]+' '+m[2]).toUpperCase():''};
+async function geocode(pcs){pcs=[...new Set(pcs.filter(Boolean))];const out={};for(let i=0;i<pcs.length;i+=90){try{const r=await fetch('https://api.postcodes.io/postcodes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({postcodes:pcs.slice(i,i+90)})});const j=await r.json();for(const x of j.result||[])if(x.result)out[x.query.toUpperCase()]={lat:x.result.latitude,lng:x.result.longitude}}catch(e){}}return out}
+const miles=(a,b)=>{const R=3959,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*r,x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))*1.25};
+async function mapSheet(day){
+  const js=jobsOf(j=>j.status==='open'&&j.date===day).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
+  open(head('Visits on '+nice(day,{weekday:'long',day:'numeric',month:'long'}))+`<div id="mapbox"></div><div id="maplist" class="muted">Finding addresses…</div>`);
+  const home=(S.settings?.home||'LU7 9NN').toUpperCase();
+  const stops=js.map(j=>{const c=S.clients[j.clientId]||{};const addr=j.address||c.address||'';return{j,c,addr,pc:postcodeOf(addr),ll:c.lat?{lat:c.lat,lng:c.lng}:null}});
+  const need=stops.filter(s=>!s.ll&&s.pc).map(s=>s.pc);const g=await geocode([home,...need]);
+  for(const st of stops)if(!st.ll&&g[st.pc]){st.ll=g[st.pc];if(st.c.id)save('clients',st.c.id,{lat:st.ll.lat,lng:st.ll.lng},true)}
+  const H=g[home]||{lat:51.927,lng:-0.596};
+  const ok=stops.filter(s=>s.ll);
+  // best driving order by nearest neighbour from home
+  const rest=[...ok],best=[];let at=H,dist=0;while(rest.length){rest.sort((a,b)=>miles(at,a.ll)-miles(at,b.ll));const n=rest.shift();dist+=miles(at,n.ll);best.push(n);at=n.ll}if(best.length)dist+=miles(at,H);
+  const gm='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+encodeURIComponent(home)+'&destination='+encodeURIComponent(home)+'&waypoints='+encodeURIComponent(best.map(s=>s.pc||s.addr).join('|'));
+  const list=$('#maplist');if(!list)return;
+  list.className='';
+  list.innerHTML=`<div class="card"><h3 style="font-size:18px">Booked order</h3>${stops.map((s,i)=>`<div class="kv"><b>${i+1}.</b> <span>${esc(s.j.start||'Any time')} · ${esc(s.c.name||s.j.clientName||'')}</span> <span class="muted">${esc(s.pc||'no postcode')}</span></div>`).join('')}
+   ${best.length>1?`<h3 style="font-size:18px;margin-top:12px">Shortest driving order from home</h3><p class="muted" style="margin:4px 0">${best.map(s=>esc((s.c.name||'').split(' ')[0]||s.pc)).join(' → ')} → home, about ${Math.round(dist)} miles. This doesn't change booked times.</p>`:''}
+   ${stops.length>ok.length?`<p class="muted">${stops.length-ok.length} visit(s) have no postcode, so they aren't on the map.</p>`:''}
+   <div class="acts"><a class="btn koi" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(gm)}" target="_blank" rel="noopener">Open route in Google Maps</a></div></div>`;
+  try{const L=await loadLeaflet();const box=$('#mapbox');if(!box)return;const m=L.map(box,{zoomControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(m);
+    const pts=[[H.lat,H.lng]];L.marker([H.lat,H.lng],{icon:L.divIcon({className:'pin home',html:'⌂',iconSize:[28,28]})}).addTo(m).bindPopup('Home');
+    stops.forEach((s,i)=>{if(!s.ll)return;pts.push([s.ll.lat,s.ll.lng]);L.marker([s.ll.lat,s.ll.lng],{icon:L.divIcon({className:'pin',html:String(i+1),iconSize:[28,28]})}).addTo(m).bindPopup(esc((s.j.start||'')+' '+(s.c.name||'')))});
+    if(best.length)L.polyline([[H.lat,H.lng],...best.map(s=>[s.ll.lat,s.ll.lng]),[H.lat,H.lng]],{color:'#ee6a2c',weight:3,opacity:.7,dashArray:'6 6'}).addTo(m);
+    m.fitBounds(pts,{padding:[30,30],maxZoom:13});setTimeout(()=>m.invalidateSize(),250)}catch(e){const b=$('#mapbox');if(b)b.innerHTML='<p class="muted" style="padding:12px">The map could not load. The list and Google Maps link still work.</p>'}
 }
 function vJobs(){
   const q=S.q.toLowerCase();
@@ -202,10 +265,19 @@ function vTeam(){
    <div class="acts"><button class="btn pri" data-act="addUser">Add to team</button></div></div>`:''}
   <div class="card"><h3 style="font-size:18px">Your password</h3><div class="g2"><div><label for="pwOld">Current</label><input class="f" id="pwOld" type="password" autocomplete="current-password"></div><div><label for="pwNew">New (8+ characters)</label><input class="f" id="pwNew" type="password" autocomplete="new-password"></div></div>
    <div class="acts"><button class="btn" data-act="changePw">Change password</button><button class="btn" data-act="logout">Sign out</button></div></div>
+  ${isO?remindSettings():''}
   ${isO?`<div class="card"><h3 style="font-size:18px">Backup and import</h3><p class="muted">Download a backup of every client, job and plan now and then. Import loads a backup or the ServiceM8 import file; records with the same id are replaced, nothing else is touched.</p>
    <div class="acts"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/export">Download backup</a><label class="btn" style="display:inline-flex;align-items:center;margin:0;color:inherit">Import file<input type="file" id="impFile" accept=".json,application/json" hidden></label></div></div>`:''}`;
 }
-const VIEWS={schedule:vSchedule,jobs:vJobs,clients:vClients,plans:vPlans,team:vTeam};
+function remindSettings(){const st=S.settings||{};
+  return `<div class="card"><h3 style="font-size:18px">Booking reminders</h3>
+   <p class="${st.hasBrevo?'':'muted'}" style="margin:6px 0">${st.hasBrevo?'Brevo is connected. Emails come from '+esc(st.from||'your Brevo sender')+'.':'Brevo isn\'t connected yet. Add your Brevo API key to the app in Cloudflare (Claude can talk you through it), then come back here.'}</p>
+   <label class="check" style="border:0"><input type="checkbox" id="stRem"${st.reminders?' checked':''}><span>Send reminders automatically the evening before each visit (about 5pm)</span></label>
+   <label class="check" style="border:0"><input type="checkbox" id="stConf"${st.confirmOnBook?' checked':''}><span>Send a booking confirmation automatically when I book a job</span></label>
+   <label class="check" style="border:0"><input type="checkbox" id="stSms"${st.sms?' checked':''}><span>Also send text messages (needs Brevo SMS credits)</span></label>
+   <div class="g2"><div><label for="stPhone">Phone number for customers (optional)</label><input class="f" id="stPhone" type="tel" value="${esc(st.phone||'')}"></div><div><label for="stHome">Home postcode (for route maps)</label><input class="f" id="stHome" value="${esc(st.home||'LU7 9NN')}"></div></div>
+   <div class="acts"><button class="btn pri" data-act="saveSettings">Save</button></div></div>`}
+const VIEWS={schedule:vSchedule,week:vWeek,jobs:vJobs,clients:vClients,plans:vPlans,team:vTeam};
 function route(){return VIEWS[location.hash.slice(1)]?location.hash.slice(1):'schedule'}
 function render(){
   const r=route();
@@ -237,15 +309,36 @@ function jobSheet(j){
   <label for="jd">Description</label><textarea class="f" id="jd">${esc(j.desc||'')}</textarea>
   <div class="g3"><div><label for="jdate">Date</label><input class="f" type="date" id="jdate" value="${esc(j.date)}"></div><div><label for="js">Start</label><input class="f" type="time" id="js" value="${esc(j.start)}"></div><div><label for="je">Finish</label><input class="f" type="time" id="je" value="${esc(j.end)}"></div></div>
   <label for="ja">Assigned to</label><select class="f" id="ja"><option value="">Nobody yet</option>${Object.entries(S.people).map(([id,n])=>`<option value="${esc(id)}"${id===j.assignee?' selected':''}>${esc(n)}</option>`).join('')}</select>
-  <label for="jn">Notes</label><textarea class="f" id="jn">${esc(j.notes||'')}</textarea></div>
+  <label for="jn">Notes</label><textarea class="f" id="jn">${esc(j.notes||'')}</textarea>
+  <label for="jfa">FreeAgent quote or invoice link</label><div class="kv" style="flex-wrap:nowrap"><input class="f" id="jfa" type="url" inputmode="url" placeholder="https://aquapond.freeagent.com/…" value="${esc(j.freeagent||'')}">${/^https:\/\//.test(j.freeagent||'')?`<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(j.freeagent)}" target="_blank" rel="noopener">Open</a>`:''}</div></div>
+  ${isNew?'':photoCard(j)}${isNew||j.status!=='open'?'':remindCard(j)}
   <div class="card"><h3 style="font-size:18px;margin-bottom:6px">Checklist</h3><div id="cl">${(j.checklist||[]).map((x,i)=>`<label class="check"><input type="checkbox" data-ci="${i}"${x.d?' checked':''}><span>${esc(x.t)}</span></label>`).join('')||'<p class="muted">No checklist for this service.</p>'}</div></div>
   <div class="acts"><button class="btn pri" data-act="saveJob">Save</button>${isNew?'':j.status==='open'?'<button class="btn koi" data-act="doneJob">Mark done</button><button class="btn" data-act="cancelJob">Cancel job</button>':'<button class="btn" data-act="reopenJob">Reopen</button>'}${isNew?'':'<button class="btn del" data-act="delJob">Delete</button>'}</div>
   ${j.status==='done'&&j.doneAt?`<p class="muted">Completed ${esc(nice(j.doneAt.slice(0,10)))}</p>`:''}${j.sm8?`<p class="muted">Imported from ServiceM8 job ${esc(j.no)}</p>`:''}`);
 }
 function readJob(){
   const j=S.edit.doc,c=S.clients[$('#jc').value];
-  Object.assign(j,{clientId:$('#jc').value,clientName:c?.name||'',address:c?.address||j.address||'',type:$('#jt').value,desc:$('#jd').value.trim(),date:$('#jdate').value,start:$('#js').value,end:$('#je').value,assignee:$('#ja').value,notes:$('#jn').value.trim()});
+  j.remind=$('#jrem')?$('#jrem').checked:j.remind;Object.assign(j,{clientId:$('#jc').value,clientName:c?.name||'',address:c?.address||j.address||'',type:$('#jt').value,desc:$('#jd').value.trim(),date:$('#jdate').value,start:$('#js').value,end:$('#je').value,assignee:$('#ja').value,notes:$('#jn').value.trim()});
+  const fa=$('#jfa').value.trim();j.freeagent=/^https:\/\//.test(fa)?fa:'';
   return j;
+}
+function photoCard(j){
+  const ph=(S.jobs[j.id]?.photos||j.photos||[]);
+  return `<div class="card"><h3 style="font-size:18px">Photos${ph.length?' ('+ph.length+')':''}</h3><div class="ph">${ph.map(p=>`<div><a href="/api/jobs/${esc(j.id)}/photos/${esc(p.id)}" target="_blank" rel="noopener"><img loading="lazy" alt="Job photo" src="/api/jobs/${esc(j.id)}/photos/${esc(p.id)}"></a><button data-rmphoto="${esc(p.id)}" aria-label="Delete photo">×</button></div>`).join('')}</div>
+   <label class="btn koi" style="display:inline-flex;align-items:center;color:#fff;margin:0">Add photos<input type="file" id="phFile" accept="image/*" multiple hidden></label> <span class="muted" id="phMsg"></span></div>`;
+}
+function remindCard(j){
+  const st=S.settings||{},sent=(S.jobs[j.id]?.sent||j.sent||[]).slice().reverse();
+  const on=st.hasBrevo&&st.reminders;
+  return `<div class="card"><h3 style="font-size:18px">Customer messages</h3>
+   ${st.hasBrevo?'':'<p class="muted">Brevo isn\'t connected yet, so nothing can be sent. See Team → Booking reminders.</p>'}
+   <label class="check" style="border:0"><input type="checkbox" id="jrem"${j.remind===false?'':' checked'}><span>Send a reminder the evening before${on?'':' (automatic reminders are switched off in Team)'}</span></label>
+   <div id="msgPrev"></div>
+   <div class="acts" style="margin-top:6px"><button class="btn" data-act="prevMsg" data-kind="confirm">Send booking confirmation…</button><button class="btn" data-act="prevMsg" data-kind="reminder">Send reminder now…</button></div>
+   ${sent.length?'<p class="muted" style="margin-bottom:0">'+sent.slice(0,5).map(x=>esc((x.kind==='reminder'?'Reminder':'Confirmation')+' '+new Date(x.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+': email '+x.email+', text '+x.sms)).join('<br>')+'</p>':''}</div>`;
+}
+async function shrink(file){
+  try{const bmp=await createImageBitmap(file);const k=Math.min(1,1600/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.82))}catch(e){return /^image\/(jpeg|png|webp)$/.test(file.type)?file:null}
 }
 function clientSheet(c){
   const isNew=!c;c=c||{id:uid(),name:'',address:'',phone:'',mobile:'',email:'',notes:''};
@@ -279,7 +372,9 @@ const nextNo=()=>Math.max(0,...Object.values(S.jobs).map(j=>+j.no||0))+1;
 
 const ACT={
   async saveJob(){const j=readJob();if(!j.clientId)return toast('Choose a client first');if(S.edit.isNew){j.no=nextNo();j.created=new Date().toISOString()}
-    if(await save('jobs',j.id,j)){toast(S.edit.isNew?'Job #'+j.no+' booked':'Saved');close()}},
+    const wasNew=S.edit.isNew||(!S.jobs[j.id]?.date&&j.date);
+    if(await save('jobs',j.id,j)){toast(S.edit.isNew?'Job #'+j.no+' booked':'Saved');close();
+      if(wasNew&&j.date&&S.settings?.confirmOnBook&&S.settings?.hasBrevo)api('POST','/api/jobs/'+encodeURIComponent(j.id)+'/notify',{kind:'confirm'}).then(r=>toast('Confirmation: email '+r.email+', text '+r.sms),e=>toast('Confirmation not sent: '+e.message))}},
   async doneJob(){const j=readJob();j.status='done';j.doneAt=new Date().toISOString();if(await save('jobs',j.id,j)){toast('Marked done');close()}},
   async cancelJob(){const j=readJob();j.status='cancelled';if(await save('jobs',j.id,j)){toast('Job cancelled');close()}},
   async reopenJob(){const j=readJob();j.status='open';delete j.doneAt;if(await save('jobs',j.id,j)){toast('Reopened');close()}},
@@ -296,17 +391,27 @@ const ACT={
   async delPlan(b){if(b.dataset.sure){if(await del('plans',S.edit.doc.id)){toast('Plan deleted');close()}}else{b.dataset.sure=1;b.textContent='Tap again to delete'}},
   async addUser(){try{await api('POST','/api/users',{name:$('#nuName').value,email:$('#nuEmail').value,password:$('#nuPass').value});toast('Added to team');await loadTeam();render()}catch(e){toast(e.message)}},
   async changePw(){try{await api('POST','/api/me/password',{current:$('#pwOld').value,password:$('#pwNew').value});toast('Password changed');$('#pwOld').value=$('#pwNew').value=''}catch(e){toast(e.message)}},
-  async logout(){try{await api('POST','/api/logout')}catch(e){}location.reload()}
+  async logout(){try{await api('POST','/api/logout')}catch(e){}location.reload()},
+  async prevMsg(b){const id=S.edit.doc.id,kind=b.dataset.kind;
+    if(S.jobs[id]&&(readJob(),true)){const j=S.edit.doc;if(!j.date)return toast('Give the job a date first');await save('jobs',id,j)}
+    try{const m=await api('POST','/api/jobs/'+encodeURIComponent(id)+'/notify',{kind,preview:true});
+      $('#msgPrev').innerHTML=`<p class="muted" style="margin:8px 0 4px">${m.email?'Email to '+esc(m.email):'No email address on file'}${m.smsOn?(m.mobile?' · Text to '+esc(m.mobile):' · No mobile number'):' · Texts are off'}</p><div class="msg">${esc(m.text)}</div>${m.smsOn&&m.mobile?`<p class="muted" style="margin:8px 0 4px">Text message</p><div class="msg">${esc(m.sms)}</div>`:''}<div class="acts"><button class="btn koi" data-act="sendMsg" data-kind="${kind}"${m.hasBrevo&&(m.email||(m.smsOn&&m.mobile))?'':' disabled'}>Send it now</button></div>`}
+    catch(e){toast(e.message)}},
+  async sendMsg(b){b.disabled=true;b.textContent='Sending…';try{const r=await api('POST','/api/jobs/'+encodeURIComponent(S.edit.doc.id)+'/notify',{kind:b.dataset.kind});toast('Email '+r.email+', text '+r.sms);await refresh(true);jobSheet(S.jobs[S.edit.doc.id])}catch(e){toast(e.message);b.disabled=false;b.textContent='Send it now'}},
+  async saveSettings(){try{await api('PUT','/api/settings',{reminders:$('#stRem').checked,sms:$('#stSms').checked,confirmOnBook:$('#stConf').checked,phone:$('#stPhone').value.trim(),home:$('#stHome').value.trim().toUpperCase()});await loadSettings();toast('Settings saved');render()}catch(e){toast(e.message)}}
 };
 
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-job],[data-client],[data-plan],[data-act],[data-close],[data-jf],[data-copy],[data-rmuser],#newBtn,#newClient,#newPlan,#scrim');if(!t)return;
+  const t=e.target.closest('[data-job],[data-client],[data-plan],[data-act],[data-close],[data-jf],[data-copy],[data-rmuser],[data-wk],[data-map],[data-rmphoto],#newBtn,#newClient,#newPlan,#scrim');if(!t)return;
   if(t.id==='scrim'||t.dataset.close!==undefined)return close();
   if(t.id==='newBtn')return jobSheet();if(t.id==='newClient')return clientSheet();if(t.id==='newPlan')return planSheet();
   if(t.dataset.rmuser){if(t.dataset.sure){api('DELETE','/api/users/'+encodeURIComponent(t.dataset.rmuser)).then(loadTeam).then(render,e=>toast(e.message))}else{t.dataset.sure=1;t.textContent='Tap again to remove'}return}
   if(t.dataset.copy!==undefined){navigator.clipboard?.writeText(t.dataset.copy).then(()=>toast('Copied'),()=>toast('Copy blocked'));return}
   if(t.dataset.jf){S.jf=t.dataset.jf;return render()}
+  if(t.dataset.wk!==undefined){S.wk=t.dataset.wk==='0'?monday(today()):addD(S.wk||monday(today()),+t.dataset.wk);return render()}
+  if(t.dataset.map)return mapSheet(t.dataset.map);
+  if(t.dataset.rmphoto){if(t.dataset.sure){const id=S.edit.doc.id;api('DELETE','/api/jobs/'+encodeURIComponent(id)+'/photos/'+t.dataset.rmphoto).then(()=>refresh(true)).then(()=>jobSheet(S.jobs[id]),e=>toast(e.message))}else{t.dataset.sure=1;t.textContent='✓';toast('Tap ✓ to delete the photo')}return}
   if(t.dataset.act)return ACT[t.dataset.act](t);
   if(t.dataset.job)return jobSheet(S.jobs[t.dataset.job]);
   if(t.dataset.client)return clientSheet(S.clients[t.dataset.client]);
@@ -315,16 +420,26 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;render()}});
 document.addEventListener('change',async e=>{
   const t=e.target;
+  if(t.id==='phFile'&&t.files.length){const id=S.edit.doc.id,files=[...t.files];let n=0;
+    for(const f of files){$('#phMsg').textContent=`Uploading ${++n} of ${files.length}…`;const b=await shrink(f);if(!b){toast('That file is not a photo');continue}
+      try{const r=await fetch('/api/jobs/'+encodeURIComponent(id)+'/photos',{method:'POST',credentials:'same-origin',headers:{'Content-Type':b.type||'image/jpeg'},body:b});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status)}catch(err){toast('Photo not saved: '+err.message)}}
+    await refresh(true);if(S.edit?.doc.id===id){S.edit.doc.photos=S.jobs[id]?.photos;const c=document.querySelector('.ph')?.closest('.card');if(c)c.outerHTML=photoCard(S.jobs[id])}return}
   if(t.id==='impFile'&&t.files[0]){try{const ops=JSON.parse(await t.files[0].text());const r=await api('POST','/api/import',{ops});toast('Imported '+r.imported+' records');await refresh(true)}catch(err){toast('Import failed: '+err.message)}t.value='';return}
   if(t.id==='jt'&&S.edit?.isNew){S.edit.doc.checklist=(TEMPLATES[t.value]||[]).map(x=>({t:x,d:false}));$('#cl').innerHTML=S.edit.doc.checklist.map((x,i)=>`<label class="check"><input type="checkbox" data-ci="${i}"><span>${esc(x.t)}</span></label>`).join('')||'<p class="muted">No checklist for this service.</p>'}
   if(t.dataset.ci!==undefined&&S.edit){S.edit.doc.checklist[+t.dataset.ci].d=t.checked;if(!S.edit.isNew)save('jobs',S.edit.doc.id,{checklist:S.edit.doc.checklist},true)}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+document.addEventListener('dragstart',e=>{const c=e.target.closest?.('.chipj');if(!c)return;e.dataTransfer.setData('text/plain',c.dataset.job);e.dataTransfer.effectAllowed='move'});
+document.addEventListener('dragover',e=>{const d=e.target.closest?.('[data-day]');if(!d)return;e.preventDefault();document.querySelectorAll('.wd.drop').forEach(x=>x!==d&&x.classList.remove('drop'));d.classList.add('drop')});
+document.addEventListener('dragleave',e=>{const d=e.target.closest?.('[data-day]');if(d&&!d.contains(e.relatedTarget))d.classList.remove('drop')});
+document.addEventListener('drop',async e=>{const d=e.target.closest?.('[data-day]');if(!d)return;e.preventDefault();d.classList.remove('drop');const id=e.dataTransfer.getData('text/plain'),j=S.jobs[id];if(!j||j.date===d.dataset.day)return;
+  const day=d.dataset.day;if(await save('jobs',id,{date:day,...(day?{}:{start:'',end:''})},true))toast(day?'Moved to '+nice(day):'Unscheduled')});
 addEventListener('hashchange',()=>{S.q='';close();render()});
 render();
 
 /* ---------- data ---------- */
-S.team=[];S.stamp='';
+S.team=[];S.stamp='';S.settings={};
+async function loadSettings(){try{S.settings=await api('GET','/api/settings')}catch(e){}}
 async function loadTeam(){S.team=await api('GET','/api/users');S.people={};for(const u of S.team)S.people[u.id]=u.name}
 async function refresh(force){
   try{
@@ -354,7 +469,7 @@ async function start(){
   try{S.me=await api('GET','/api/me')}catch(e){
     try{const s=await api('GET','/api/state');showGate(s.needsSetup)}catch(e2){status('Cannot reach the server. Check your signal and reload.')}return}
   status('Loading your job book…');
-  await loadTeam().catch(()=>{});
+  await loadTeam().catch(()=>{});await loadSettings();
   await refresh(true);
   clearInterval(S.poll);S.poll=setInterval(()=>{if(!document.hidden)refresh()},15000);
 }

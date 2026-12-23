@@ -1,4 +1,5 @@
-// Aqua Pond Jobs on Cloudflare Workers + D1 + static assets (public/). Same API as the Render server.
+// Aqua Pond Jobs on Cloudflare Workers + D1 + R2 photos + static assets (public/).
+import { WorkerEntrypoint } from 'cloudflare:workers';
 
 const COLS = new Set(['clients', 'jobs', 'plans']);
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -56,6 +57,130 @@ async function noteFail(env, key) {
   await env.DB.prepare(`insert into fails(k,n,t) values(?,1,?) on conflict(k) do update set
     n=case when ?-fails.t<900000 then fails.n+1 else 1 end, t=case when ?-fails.t<900000 then fails.t else ? end`)
     .bind(key, now(), now(), now(), now()).run();
+}
+
+// ---------- settings ----------
+const SETTINGS_DEFAULT = { reminders: false, sms: false, confirmOnBook: false, phone: '', home: 'LU7 9NN' };
+const SETTINGS_KEYS = Object.keys(SETTINGS_DEFAULT);
+async function getSettings(env) {
+  const r = await env.DB.prepare("select data from docs where col='settings' and id='main'").first();
+  return { ...SETTINGS_DEFAULT, ...(r ? JSON.parse(r.data) : {}), from: env.FROM_EMAIL || '' };
+}
+async function getDoc(env, col, id) {
+  const r = await env.DB.prepare('select data from docs where col=? and id=?').bind(col, id).first();
+  return r ? JSON.parse(r.data) : null;
+}
+async function putDoc(env, col, id, data, by) {
+  await env.DB.prepare('insert into docs(col,id,data,updated_at,updated_by) values(?,?,?,?,?) on conflict(col,id) do update set data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by')
+    .bind(col, id, JSON.stringify(data), now(), by || 'system').run();
+}
+const londonDate = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(ms));
+
+// ---------- customer messages (Brevo) ----------
+const SERVICE_WORDS = { 'Full Pond Clean': 'full pond clean', 'Clean - Filter and Pump': 'pond maintenance visit', 'Other': 'pond visit' };
+function ukMobile(v) {
+  let d = String(v || '').replace(/[^\d+]/g, '');
+  if (d.startsWith('+')) d = d.slice(1);
+  if (d.startsWith('0044')) d = d.slice(2);
+  if (d.startsWith('07')) d = '44' + d.slice(1);
+  return /^447\d{9}$/.test(d) ? d : '';
+}
+function buildMessages(job, client, kind, settings) {
+  const first = (String(client?.name || '').trim().split(/\s+/).find(w => !/^(mr|mrs|ms|miss|dr)\.?$/i.test(w)) || 'there');
+  const day = new Date(job.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' });
+  const at = job.start ? ` at ${job.start}` : '';
+  const what = SERVICE_WORDS[job.type] || 'pond visit';
+  const lead = kind === 'reminder' ? `a reminder that Aqua Pond is coming tomorrow, ${day}${at}, for your ${what}.` : `your ${what} with Aqua Pond is booked for ${day}${at}.`;
+  const shortDay = new Date(job.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' });
+  const sms = (kind === 'reminder' ? `Hi ${first}, Aqua Pond is due tomorrow (${shortDay}${at}) for your ${what}.` : `Hi ${first}, your Aqua Pond ${what} is booked for ${shortDay}${at}.`) + ` To change, ${settings.phone ? 'call ' + settings.phone : 'email ' + settings.from}.` + ' Anthony';
+  const subject = kind === 'reminder' ? `Reminder: Aqua Pond visit tomorrow, ${day}` : `Your Aqua Pond booking: ${day}`;
+  const text = `Hi ${first},\n\n${kind === 'reminder' ? 'Just a reminder that' : 'Thank you for booking with Aqua Pond. Your'} ${kind === 'reminder' ? `Aqua Pond is coming tomorrow, ${day}${at}, for your ${what}.` : `${what} is booked for ${day}${at}.`}\n\nIf you need to change the date, just reply to this email${settings.phone ? ` or call ${settings.phone}` : ''}.\n\nThanks,\nAnthony\nAqua Pond\n${settings.from}`;
+  return { sms, subject, text, email: client?.email || '', mobile: ukMobile(client?.mobile) || ukMobile(client?.phone) };
+}
+async function brevo(env, path, body) {
+  const r = await fetch('https://api.brevo.com/v3' + path, { method: 'POST', headers: { 'api-key': env.BREVO_KEY, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('Brevo ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  return r.json().catch(() => ({}));
+}
+const escHtml = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function notify(env, jobId, kind, by) {
+  if (!env.BREVO_KEY || !env.FROM_EMAIL) throw new Error('Brevo is not connected yet');
+  const settings = await getSettings(env);
+  const job = await getDoc(env, 'jobs', jobId);
+  if (!job || job.status !== 'open' || !job.date) throw new Error('Job is not booked');
+  const client = job.clientId ? await getDoc(env, 'clients', job.clientId) : null;
+  const m = buildMessages(job, client, kind, settings);
+  const out = { kind, at: new Date().toISOString(), by: by || 'auto' };
+  if (m.email) {
+    try {
+      await brevo(env, '/smtp/email', { sender: { name: 'Aqua Pond', email: settings.from }, replyTo: { email: settings.from, name: 'Aqua Pond' },
+        to: [{ email: m.email, name: client?.name || undefined }], subject: m.subject, textContent: m.text,
+        htmlContent: '<div style="font:15px/1.5 Arial,sans-serif;color:#0d2229">' + escHtml(m.text).replace(/\n/g, '<br>') + '</div>', tags: ['aqua-pond-jobs', kind] });
+      out.email = 'sent';
+    } catch (e) { out.email = 'failed: ' + String(e.message || e).slice(0, 120); }
+  } else out.email = 'no email';
+  if (settings.sms && m.mobile) {
+    try { await brevo(env, '/transactionalSMS/send', { sender: 'AquaPond', recipient: m.mobile, content: m.sms, type: 'transactional', tag: kind }); out.sms = 'sent'; }
+    catch (e) { out.sms = 'failed: ' + String(e.message || e).slice(0, 120); }
+  } else out.sms = settings.sms ? 'no mobile' : 'off';
+  const fresh = await getDoc(env, 'jobs', jobId) || job;
+  fresh.sent = [...(fresh.sent || []), out].slice(-20);
+  if (kind === 'reminder' && (out.email === 'sent' || out.sms === 'sent')) fresh.reminderSentFor = job.date;
+  if (kind === 'confirm' && (out.email === 'sent' || out.sms === 'sent')) fresh.confirmSentFor = job.date;
+  await putDoc(env, 'jobs', jobId, fresh, by);
+  return out;
+}
+async function sendDayBefore(env) {
+  const settings = await getSettings(env);
+  if (!settings.reminders || !env.BREVO_KEY) return { skipped: true };
+  const tomorrow = londonDate(Date.now() + 864e5);
+  const { results } = await env.DB.prepare("select id,data from docs where col='jobs' and json_extract(data,'$.status')='open' and json_extract(data,'$.date')=?").bind(tomorrow).all();
+  const done = [];
+  for (const r of results) {
+    const j = JSON.parse(r.data);
+    if (j.remind === false || j.reminderSentFor === tomorrow) continue;
+    try { done.push(await notify(env, r.id, 'reminder', 'auto')); } catch (e) { console.error('reminder', r.id, e.message); }
+  }
+  return { tomorrow, sent: done.length };
+}
+
+// ---------- website enquiries ----------
+async function nextJobNo(env) {
+  const r = await env.DB.prepare("select coalesce(max(cast(json_extract(data,'$.no') as integer)),0) n from docs where col='jobs'").first();
+  return (r?.n || 0) + 1;
+}
+async function createEnquiry(env, p) {
+  const fields = Array.isArray(p?.fields) ? p.fields.filter(f => Array.isArray(f) && f.length === 2).map(([k, v]) => [String(k).slice(0, 80), String(v).slice(0, 4000)]).slice(0, 40) : [];
+  if (!fields.length) return { ok: false };
+  const pick = re => (fields.find(([k]) => re.test(k)) || [])[1] || '';
+  const name = pick(/name/i).trim().slice(0, 120);
+  const email = (fields.map(f => f[1]).find(v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) || '').trim().toLowerCase();
+  const phone = pick(/phone|tel|mobile/i).trim().slice(0, 40);
+  const address = [pick(/address|street/i), pick(/town|city/i), pick(/post ?code/i)].map(v => v.trim()).filter(Boolean).join(', ').slice(0, 300);
+  const all = fields.map(([k, v]) => `${k.replace(/[_-]+/g, ' ')}: ${v}`).join('\n');
+  // reuse an existing client with the same email or mobile
+  let clientId = '';
+  const { results } = await env.DB.prepare("select id,data from docs where col='clients'").all();
+  const mob = ukMobile(phone);
+  for (const r of results) {
+    const c = JSON.parse(r.data);
+    if ((email && String(c.email || '').toLowerCase() === email) || (mob && (ukMobile(c.mobile) === mob || ukMobile(c.phone) === mob))) { clientId = r.id; break; }
+  }
+  if (!clientId) {
+    clientId = crypto.randomUUID();
+    const c = { name: name || email || phone || 'Website enquiry', address, email, notes: 'Added from a website enquiry' };
+    if (mob) c.mobile = phone; else if (phone) c.phone = phone;
+    await putDoc(env, 'clients', clientId, c, 'website');
+  }
+  const low = all.toLowerCase();
+  const type = /maint|filter|pump|service|monthly|plan/.test(low) && !/full clean|full pond/.test(low) ? 'Clean - Filter and Pump' : /clean/.test(low) ? 'Full Pond Clean' : 'Other';
+  const no = await nextJobNo(env);
+  const job = { no, status: 'open', clientId, address, type, desc: `${String(p.formName || 'Website enquiry').slice(0, 100)}\n\n${all}`, enquiry: true, source: 'website', page: String(p.page || '').slice(0, 300), created: londonDate(Date.now()) };
+  await putDoc(env, 'jobs', crypto.randomUUID(), job, 'website');
+  return { ok: true, no };
+}
+export class Inbound extends WorkerEntrypoint {
+  async enquiry(p) { return createEnquiry(this.env, p); }
 }
 
 async function api(req, env, url) {
@@ -129,6 +254,56 @@ async function api(req, env, url) {
       DB.prepare("delete from users where id=? and role<>'owner'").bind(id),
     ]);
     return json({ ok: true });
+  }
+
+  if (p === '/api/settings' && m === 'GET') return json({ ...(await getSettings(env)), hasBrevo: !!env.BREVO_KEY, hasPhotos: !!env.PHOTOS });
+  if (p === '/api/settings' && m === 'PUT') {
+    if (!isOwner) return err(403, 'Only the owner can do that');
+    const b = await body(req) || {}, cur = await getSettings(env);
+    for (const k of SETTINGS_KEYS) if (k in b) cur[k] = typeof SETTINGS_DEFAULT[k] === 'boolean' ? !!b[k] : String(b[k]).slice(0, 40);
+    delete cur.from;
+    await putDoc(env, 'settings', 'main', cur, user.id);
+    return json({ ok: true });
+  }
+  if ((mm = p.match(/^\/api\/jobs\/([A-Za-z0-9_-]{1,80})\/notify$/)) && m === 'POST') {
+    const b = await body(req) || {};
+    const kind = b.kind === 'reminder' ? 'reminder' : 'confirm';
+    if (b.preview) {
+      const job = await getDoc(env, 'jobs', mm[1]); if (!job || !job.date) return err(400, 'Give the job a date first');
+      const client = job.clientId ? await getDoc(env, 'clients', job.clientId) : null;
+      const settings = await getSettings(env);
+      const msg = buildMessages(job, client, kind, settings);
+      return json({ ...msg, smsOn: settings.sms, hasBrevo: !!env.BREVO_KEY });
+    }
+    try { return json(await notify(env, mm[1], kind, user.id)); } catch (e) { return err(400, e.message); }
+  }
+  if ((mm = p.match(/^\/api\/jobs\/([A-Za-z0-9_-]{1,80})\/photos$/)) && m === 'POST') {
+    if (!env.PHOTOS) return err(400, 'Photo storage is not set up');
+    const type = req.headers.get('content-type') || '';
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(type)) return err(400, 'Only photos can be added');
+    const buf = await req.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > 12e6) return err(400, 'Photo too large');
+    const job = await getDoc(env, 'jobs', mm[1]); if (!job) return err(404, 'Job not found');
+    const pid = crypto.randomUUID(), key = `jobs/${mm[1]}/${pid}`;
+    await env.PHOTOS.put(key, buf, { httpMetadata: { contentType: type } });
+    const fresh = await getDoc(env, 'jobs', mm[1]) || job;
+    fresh.photos = [...(fresh.photos || []), { id: pid, at: new Date().toISOString(), by: user.id }];
+    await putDoc(env, 'jobs', mm[1], fresh, user.id);
+    return json({ ok: true, id: pid });
+  }
+  if ((mm = p.match(/^\/api\/jobs\/([A-Za-z0-9_-]{1,80})\/photos\/([A-Za-z0-9-]{36})$/))) {
+    if (!env.PHOTOS) return err(404, 'Not found');
+    const key = `jobs/${mm[1]}/${mm[2]}`;
+    if (m === 'GET') {
+      const o = await env.PHOTOS.get(key); if (!o) return err(404, 'Not found');
+      return new Response(o.body, { headers: { 'Content-Type': o.httpMetadata?.contentType || 'image/jpeg', 'Cache-Control': 'private, max-age=86400' } });
+    }
+    if (m === 'DELETE') {
+      await env.PHOTOS.delete(key);
+      const job = await getDoc(env, 'jobs', mm[1]);
+      if (job) { job.photos = (job.photos || []).filter(x => x.id !== mm[2]); await putDoc(env, 'jobs', mm[1], job, user.id); }
+      return json({ ok: true });
+    }
   }
   if (p === '/api/docs' && m === 'GET') {
     const { results } = await DB.prepare('select col,id,data from docs').all();
@@ -208,7 +383,8 @@ export default {
     for (const [k, v] of Object.entries(SEC)) h.set(k, v);
     return new Response(res.body, { status: res.status, headers: h });
   },
-  async scheduled(evt, env) {
+  async scheduled(evt, env, ctx) {
+    if (evt.cron === '0 17 * * *') { ctx.waitUntil(sendDayBefore(env)); return; }
     await env.DB.prepare('delete from sessions where expires<?').bind(now()).run();
     await env.DB.prepare('delete from fails where t<?').bind(now() - 9e5).run();
   },
