@@ -1,7 +1,7 @@
 // Aqua Pond Jobs on Cloudflare Workers + D1 + R2 photos + static assets (public/).
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
-const COLS = new Set(['clients', 'jobs', 'plans']);
+const COLS = new Set(['clients', 'jobs', 'plans', 'enquiries', 'templates']);
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SESSION_DAYS = 90;
 const ITER = 100000;
@@ -149,6 +149,58 @@ async function nextJobNo(env) {
   const r = await env.DB.prepare("select coalesce(max(cast(json_extract(data,'$.no') as integer)),0) n from docs where col='jobs'").first();
   return (r?.n || 0) + 1;
 }
+// A website enquiry is kept in the Inbox (col 'enquiries'); it only becomes a client and job when someone presses "Make job".
+async function storeEnquiry(env, p) {
+  const fields = Array.isArray(p?.fields) ? p.fields.filter(f => Array.isArray(f) && f.length === 2).map(([k, v]) => [String(k).slice(0, 80), String(v).slice(0, 4000)]).slice(0, 40) : [];
+  if (!fields.length) return { ok: false };
+  const pick = re => (fields.find(([k]) => re.test(k)) || [])[1] || '';
+  const doc = {
+    at: new Date().toISOString(), status: 'new', formName: String(p.formName || 'Website enquiry').slice(0, 100), page: String(p.page || '').slice(0, 300),
+    name: pick(/name/i).trim().slice(0, 120),
+    email: (fields.map(f => f[1]).find(v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) || '').trim().toLowerCase(),
+    phone: pick(/phone|tel|mobile/i).trim().slice(0, 40),
+    address: [pick(/address|street/i), pick(/town|city/i), pick(/post ?code/i)].map(v => v.trim()).filter(Boolean).join(', ').slice(0, 300),
+    fields, replies: [],
+  };
+  await putDoc(env, 'enquiries', crypto.randomUUID(), doc, 'website');
+  return { ok: true };
+}
+const DEFAULT_TEMPLATES = [
+  { name: 'Thanks, quote to follow', subject: 'Your pond enquiry', body: 'Hi {first},\n\nThank you for getting in touch with Aqua Pond. I have your details and will get back to you with a price shortly.\n\nIf you have any photos of the pond and filter, just reply to this email with them, as they help me give you an accurate quote.\n\nThanks,\nAnthony\nAqua Pond' },
+  { name: 'Ask for photos and size', subject: 'Your pond enquiry', body: 'Hi {first},\n\nThanks for your enquiry. So I can give you a price, could you reply with:\n\n- a few photos of the pond and the filter\n- roughly how big the pond is (length, width and depth)\n- how many fish you have\n\nThanks,\nAnthony\nAqua Pond' },
+  { name: 'Offer a visit', subject: 'Booking your pond visit', body: 'Hi {first},\n\nThanks for getting in touch. I can come out on [day and date] at [time]. Does that suit you? Just reply to confirm, or let me know a better day.\n\nThanks,\nAnthony\nAqua Pond' },
+  { name: 'Outside our area', subject: 'Your pond enquiry', body: 'Hi {first},\n\nThank you for contacting Aqua Pond. Unfortunately you are outside the area I cover, so I am not able to help on this occasion. I am sorry I can\'t be more help.\n\nAll the best,\nAnthony\nAqua Pond' },
+];
+async function ensureTemplates(env) {
+  const r = await env.DB.prepare("select count(*) n from docs where col='templates'").first();
+  if (r.n) return;
+  for (const t of DEFAULT_TEMPLATES) await putDoc(env, 'templates', crypto.randomUUID(), t, 'system');
+}
+async function replyEnquiry(env, id, subject, text, by) {
+  if (!env.BREVO_KEY || !env.FROM_EMAIL) throw new Error('Brevo is not connected yet');
+  const q = await getDoc(env, 'enquiries', id);
+  if (!q) throw new Error('Enquiry not found');
+  if (!q.email) throw new Error('This enquiry has no email address');
+  subject = String(subject || '').trim().slice(0, 200); text = String(text || '').trim().slice(0, 20000);
+  if (!subject || !text) throw new Error('Add a subject and a message');
+  const from = env.FROM_EMAIL;
+  await brevo(env, '/smtp/email', { sender: { name: 'Aqua Pond', email: from }, replyTo: { email: from, name: 'Aqua Pond' }, to: [{ email: q.email, name: q.name || undefined }], bcc: [{ email: from }],
+    subject, textContent: text, htmlContent: '<div style="font:15px/1.5 Arial,sans-serif;color:#0d2229">' + escHtml(text).replace(/\n/g, '<br>') + '</div>', tags: ['aqua-pond-jobs', 'enquiry-reply'] });
+  const fresh = await getDoc(env, 'enquiries', id) || q;
+  fresh.replies = [...(fresh.replies || []), { at: new Date().toISOString(), by, subject, text }].slice(-30);
+  if (fresh.status === 'new') fresh.status = 'replied';
+  await putDoc(env, 'enquiries', id, fresh, by);
+  return { ok: true };
+}
+async function convertEnquiry(env, id, by) {
+  const q = await getDoc(env, 'enquiries', id);
+  if (!q) throw new Error('Enquiry not found');
+  if (q.jobId) { const j = await getDoc(env, 'jobs', q.jobId); if (j) return { ok: true, jobId: q.jobId, no: j.no }; }
+  const r = await createEnquiry(env, { formName: q.formName, fields: q.fields, page: q.page });
+  q.jobId = r.jobId; q.status = 'job';
+  await putDoc(env, 'enquiries', id, q, by);
+  return r;
+}
 async function createEnquiry(env, p) {
   const fields = Array.isArray(p?.fields) ? p.fields.filter(f => Array.isArray(f) && f.length === 2).map(([k, v]) => [String(k).slice(0, 80), String(v).slice(0, 4000)]).slice(0, 40) : [];
   if (!fields.length) return { ok: false };
@@ -175,12 +227,13 @@ async function createEnquiry(env, p) {
   const low = all.toLowerCase();
   const type = /maint|filter|pump|service|monthly|plan/.test(low) && !/full clean|full pond/.test(low) ? 'Clean - Filter and Pump' : /clean/.test(low) ? 'Full Pond Clean' : 'Other';
   const no = await nextJobNo(env);
-  const job = { no, status: 'open', clientId, address, type, desc: `${String(p.formName || 'Website enquiry').slice(0, 100)}\n\n${all}`, enquiry: true, source: 'website', page: String(p.page || '').slice(0, 300), created: londonDate(Date.now()) };
-  await putDoc(env, 'jobs', crypto.randomUUID(), job, 'website');
-  return { ok: true, no };
+  const job = { no, status: 'open', clientId, address, type, desc: `${String(p.formName || 'Website enquiry').slice(0, 100)}\n\n${all}`, source: 'website', page: String(p.page || '').slice(0, 300), created: londonDate(Date.now()) };
+  const jobId = crypto.randomUUID();
+  await putDoc(env, 'jobs', jobId, job, 'website');
+  return { ok: true, no, jobId };
 }
 export class Inbound extends WorkerEntrypoint {
-  async enquiry(p) { return createEnquiry(this.env, p); }
+  async enquiry(p) { return storeEnquiry(this.env, p); }
 }
 
 async function api(req, env, url) {
@@ -305,9 +358,17 @@ async function api(req, env, url) {
       return json({ ok: true });
     }
   }
+  if ((mm = p.match(/^\/api\/enquiries\/([A-Za-z0-9_-]{1,80})\/(reply|convert)$/)) && m === 'POST') {
+    try {
+      if (mm[2] === 'convert') return json(await convertEnquiry(env, mm[1], user.id));
+      const b = await body(req) || {};
+      return json(await replyEnquiry(env, mm[1], b.subject, b.text, user.id));
+    } catch (e) { return err(400, e.message); }
+  }
   if (p === '/api/docs' && m === 'GET') {
+    await ensureTemplates(env);
     const { results } = await DB.prepare('select col,id,data from docs').all();
-    const out = { clients: {}, jobs: {}, plans: {} };
+    const out = { clients: {}, jobs: {}, plans: {}, enquiries: {}, templates: {} };
     for (const r of results) if (out[r.col]) out[r.col][r.id] = JSON.parse(r.data);
     return json(out);
   }
